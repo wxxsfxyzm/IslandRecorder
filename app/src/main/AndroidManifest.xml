@@ -37,6 +37,7 @@
 
         <activity
             android:name="com.island.recorder.ui.activity.MainActivity"
+            android:excludeFromRecents="true"
             android:exported="true"
             android:theme="@style/Theme.App.Starting"
             android:configChanges="orientation|screenSize|keyboardHidden">
