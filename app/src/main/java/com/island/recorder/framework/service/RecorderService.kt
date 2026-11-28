@@ -238,64 +238,59 @@ class RecorderService : Service() {
         }
         requestTileRefresh(this)
 
-        var countdownDeadline: Long? = null
-        try {
-            // Start foreground service (must happen on main thread)
-            var foregroundServiceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            if (settings.audioSource.usesMicrophone()) {
-                foregroundServiceType =
-                    foregroundServiceType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            }
-            recordingNotificationManager.runWithSuperIslandBypass(
-                bypass = settings.bypassFocusIsland
-            ) {
-                countdownDeadline = if (startWithCountdown) {
-                    SystemClock.elapsedRealtime() + START_COUNTDOWN_MS
-                } else {
-                    null
-                }
-                val notification = recordingNotificationManager.createRecordingNotification(
-                    0L,
-                    tileStyle = settings.tileStyle,
-                    bypass = settings.bypassFocusIsland,
-                    countdownEndsAtMs = if (startWithCountdown) {
-                        System.currentTimeMillis() + START_COUNTDOWN_MS
-                    } else {
-                        null
-                    }
-                )
-                logStartupStep("notification created")
-                startForeground(
-                    RecordingNotificationManager.NOTIFICATION_ID,
-                    notification,
-                    foregroundServiceType
-                )
-            }
-            logStartupStep("startForeground completed")
-
-            // Preserve legacy startup order. HyperOS 4 checks its AppOp before starting projection.
-            if (!privilegedOperations.usesPersistentScreenShareProtectionBypass) {
-                if (!screenCaptureManager.initializeProjection(resultCode, data)) {
-                    _recordingState.value =
-                        RecordingState.Error(getString(R.string.error_screen_capture))
-                    requestTileRefresh(this)
-                    stopSelf()
-                    return
-                }
-                logStartupStep("mediaProjection initialized")
-            }
-
-        } catch (e: Exception) {
-            Timber.e(e, "Error starting foreground/projection")
-            _recordingState.value = RecordingState.Error(e.message ?: "Unknown error")
-            requestTileRefresh(this)
-            stopSelf()
-            return
-        }
-
-        // Heavy initialization in background
-        startJob = serviceScope.launch(Dispatchers.Default) {
+        startJob = serviceScope.launch {
             try {
+                var countdownDeadline: Long? = null
+                // Start foreground service on the main thread after firewall preparation.
+                var foregroundServiceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                if (settings.audioSource.usesMicrophone()) {
+                    foregroundServiceType =
+                        foregroundServiceType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                }
+                recordingNotificationManager.runWithSuperIslandBypass(
+                    bypass = settings.bypassFocusIsland
+                ) {
+                    withContext(Dispatchers.Main) {
+                        countdownDeadline = if (startWithCountdown) {
+                            SystemClock.elapsedRealtime() + START_COUNTDOWN_MS
+                        } else {
+                            null
+                        }
+                        val notification = recordingNotificationManager.createRecordingNotification(
+                            0L,
+                            tileStyle = settings.tileStyle,
+                            bypass = settings.bypassFocusIsland,
+                            countdownEndsAtMs = if (startWithCountdown) {
+                                System.currentTimeMillis() + START_COUNTDOWN_MS
+                            } else {
+                                null
+                            }
+                        )
+                        logStartupStep("notification created")
+                        startForeground(
+                            RecordingNotificationManager.NOTIFICATION_ID,
+                            notification,
+                            foregroundServiceType
+                        )
+                    }
+                }
+                logStartupStep("startForeground completed")
+
+                // Preserve legacy startup order. HyperOS 4 checks its AppOp before starting projection.
+                if (!privilegedOperations.usesPersistentScreenShareProtectionBypass) {
+                    val initialized = withContext(Dispatchers.Main) {
+                        screenCaptureManager.initializeProjection(resultCode, data)
+                    }
+                    if (!initialized) {
+                        _recordingState.value =
+                            RecordingState.Error(getString(R.string.error_screen_capture))
+                        requestTileRefresh(this@RecorderService)
+                        withContext(Dispatchers.Main) { stopSelf() }
+                        return@launch
+                    }
+                    logStartupStep("mediaProjection initialized")
+                }
+
                 countdownDeadline?.let { deadline ->
                     delay((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
                     val canStart = withContext(Dispatchers.Main) {
@@ -1028,7 +1023,9 @@ class RecorderService : Service() {
         if (_recordingState.value !is RecordingState.Idle) {
             stopRecording()
         }
-        recordingNotificationManager.release()
+        appScope.launch(Dispatchers.IO) {
+            recordingNotificationManager.release()
+        }
         val cleanup = cleanupJob
         if (cleanup?.isActive == true) {
             cleanup.invokeOnCompletion {

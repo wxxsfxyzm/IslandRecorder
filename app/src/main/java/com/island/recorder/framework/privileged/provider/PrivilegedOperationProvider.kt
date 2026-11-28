@@ -75,6 +75,14 @@ class PrivilegedOperationProvider(
 
     fun capability(): DeviceCapability = capabilityProvider.current()
 
+    suspend fun refreshSelectedAuthorizerStatus(): Boolean =
+        capabilityProvider.refreshAuthorizerStatus(settingsRepository.currentPreferences.authorizer)
+
+    fun isPackageNetworkingEnabled(uid: Int): Boolean? {
+        val authorizer = selectedAvailableAuthorizer() ?: return null
+        return runDirectPrivilegedOrNull(authorizer) { it.isPackageNetworkingEnabled(uid) }
+    }
+
     fun requestShizukuPermission(requestCode: Int) {
         capabilityProvider.requestShizukuPermission(requestCode)
     }

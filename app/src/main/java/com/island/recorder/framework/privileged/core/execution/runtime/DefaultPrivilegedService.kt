@@ -70,6 +70,10 @@ class DefaultPrivilegedService private constructor(
         runtime.appOpsBinder()?.let { IAppOpsService.Stub.asInterface(it) }
     }
 
+    override fun isPackageNetworkingEnabled(uid: Int): Boolean =
+        !connectivityManager.getFirewallChainEnabled(FIREWALL_CHAIN_OEM_DENY_3) ||
+            connectivityManager.getUidFirewallRule(FIREWALL_CHAIN_OEM_DENY_3, uid) != FIREWALL_RULE_DENY
+
     override fun setPackageNetworkingEnabled(uid: Int, enabled: Boolean): Boolean {
         return try {
             val rule = if (enabled) FIREWALL_RULE_DEFAULT else FIREWALL_RULE_DENY
@@ -79,6 +83,9 @@ class DefaultPrivilegedService private constructor(
             }
 
             connectivityManager.setUidFirewallRule(FIREWALL_CHAIN_OEM_DENY_3, uid, rule)
+            check(isPackageNetworkingEnabled(uid) == enabled) {
+                "UID $uid firewall state did not match requested networking state $enabled"
+            }
             Timber.tag(TAG).d("Set UID $uid networking to $enabled via ${runtime.name}")
             true
         } catch (e: Exception) {

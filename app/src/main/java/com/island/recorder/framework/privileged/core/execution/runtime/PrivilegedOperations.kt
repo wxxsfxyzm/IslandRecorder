@@ -2,6 +2,7 @@ package com.island.recorder.framework.privileged.core.execution.runtime
 
 interface PrivilegedOperations {
     fun setPackageNetworkingEnabled(uid: Int, enabled: Boolean): Boolean
+    fun isPackageNetworkingEnabled(uid: Int): Boolean
     fun setShowTouches(enabled: Boolean): Boolean
     fun isScreenShareProtectionEnabled(): Boolean
     fun setScreenShareProtectionEnabled(enabled: Boolean): Boolean

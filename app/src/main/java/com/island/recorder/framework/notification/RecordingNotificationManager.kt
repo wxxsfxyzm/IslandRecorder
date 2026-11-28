@@ -9,20 +9,23 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.island.recorder.R
 import com.island.recorder.domain.recording.model.TileStyle
 import com.island.recorder.framework.privileged.provider.PrivilegedOperationProvider
 import com.island.recorder.framework.service.RecorderService
 import com.island.recorder.ui.activity.MainActivity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -59,7 +62,8 @@ class RecordingNotificationManager(
         const val NOTIFICATION_ID = 1001
         private const val XMSF_PACKAGE = "com.xiaomi.xmsf"
         private const val SUPER_ISLAND_HIGHLIGHT_COLOR = "#FB382F"
-        private const val SUPER_ISLAND_BLOCKING_INTERVAL_MS = 125
+        private const val SUPER_ISLAND_BLOCKING_INTERVAL_MS = 500
+        private const val SUPER_ISLAND_LOG_TAG = "IR-Island"
         private const val ACTION_PAUSE_RESUME_REQUEST_CODE = 1
         private const val ACTION_STOP_REQUEST_CODE = 2
         private const val CONTENT_REQUEST_CODE = 3
@@ -99,57 +103,71 @@ class RecordingNotificationManager(
     }
 
     fun updateNotification(notification: Notification, bypass: Boolean = false) {
-        if (!bypass || !privilegedOperations.capability().hasPrivilegedOperations) {
-            notificationManager.notify(NOTIFICATION_ID, notification)
-            return
+        scope.launch {
+            try {
+                runWithSuperIslandBypass(bypass) {
+                    notificationManager.notify(NOTIFICATION_ID, notification)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to update recording notification")
+            }
         }
-
-        notifyWithSuperIslandBypass(notification)
     }
 
-    fun runWithSuperIslandBypass(bypass: Boolean = false, block: () -> Unit) {
-        if (!bypass || !privilegedOperations.capability().hasPrivilegedOperations) {
-            block()
-            return
-        }
-
-        val targetUid = xmsfUid
-        if (targetUid == null) {
-            block()
-            return
-        }
-
-        val blocked = try {
-            runBlocking(Dispatchers.IO) {
-                privilegedOperations.setPackageNetworkingEnabled(targetUid, false)
+    suspend fun runWithSuperIslandBypass(
+        bypass: Boolean = false,
+        block: suspend () -> Unit
+    ) = withContext(Dispatchers.IO) {
+        superIslandMutex.withLock {
+            if (!bypass) {
+                block()
+                return@withLock
             }
-        } catch (e: Exception) {
-            Timber.e(e, "Failed to block XMSF network for Super Island bypass")
-            false
-        }
-        if (blocked) {
-            isXmsfNetworkBlocked = true
-        }
 
-        try {
-            block()
-        } finally {
-            if (blocked) {
-                scope.launch {
-                    delay(SUPER_ISLAND_BLOCKING_INTERVAL_MS.milliseconds)
-                    superIslandMutex.withLock {
-                        withContext(NonCancellable) {
-                            restoreXmsfNetworkIfNeeded()
-                        }
+            val preparationStartedAt = SystemClock.elapsedRealtime()
+            check(privilegedOperations.refreshSelectedAuthorizerStatus()) {
+                "Selected authorizer is unavailable for Super Island notification"
+            }
+            val targetUid = checkNotNull(xmsfUid) { "XMSF package UID is unavailable" }
+            val wasEnabled = checkNotNull(privilegedOperations.isPackageNetworkingEnabled(targetUid)) {
+                "Unable to read XMSF firewall state"
+            }
+
+            try {
+                if (wasEnabled) {
+                    // Track restoration before mutating the rule, including partial failures.
+                    isXmsfNetworkBlocked = true
+                    check(privilegedOperations.setPackageNetworkingEnabled(targetUid, false)) {
+                        "Unable to block XMSF networking"
                     }
+                }
+                check(privilegedOperations.isPackageNetworkingEnabled(targetUid) == false) {
+                    "XMSF networking is still enabled"
+                }
+                Log.i(
+                    SUPER_ISLAND_LOG_TAG,
+                    "XMSF uid=$targetUid blocked, preparationMs=" +
+                        (SystemClock.elapsedRealtime() - preparationStartedAt)
+                )
+                block()
+                Log.i(SUPER_ISLAND_LOG_TAG, "Notification submitted while XMSF is blocked")
+                // HyperOS authenticates the foreground notification asynchronously.
+                delay(SUPER_ISLAND_BLOCKING_INTERVAL_MS.milliseconds)
+            } finally {
+                withContext(NonCancellable) {
+                    restoreXmsfNetworkIfNeeded()
                 }
             }
         }
     }
 
-    fun release() {
-        scope.cancel()
-        restoreXmsfNetworkIfNeeded()
+    suspend fun release() {
+        scope.coroutineContext[Job]?.cancelAndJoin()
+        superIslandMutex.withLock {
+            restoreXmsfNetworkIfNeeded()
+        }
     }
 
     private fun createNotificationChannel() {
@@ -464,35 +482,6 @@ class RecordingNotificationManager(
             )
         }
 
-    private fun notifyWithSuperIslandBypass(notification: Notification) {
-        val targetUid = xmsfUid
-        if (targetUid == null) {
-            notificationManager.notify(NOTIFICATION_ID, notification)
-            return
-        }
-
-        scope.launch {
-            superIslandMutex.withLock {
-                try {
-                    if (!privilegedOperations.setPackageNetworkingEnabled(targetUid, false)) {
-                        notificationManager.notify(NOTIFICATION_ID, notification)
-                        return@withLock
-                    }
-                    isXmsfNetworkBlocked = true
-                    notificationManager.notify(NOTIFICATION_ID, notification)
-                    delay(SUPER_ISLAND_BLOCKING_INTERVAL_MS.milliseconds)
-                } catch (e: Exception) {
-                    Timber.e(e, "Failed to notify with Super Island bypass")
-                    notificationManager.notify(NOTIFICATION_ID, notification)
-                } finally {
-                    withContext(NonCancellable) {
-                        restoreXmsfNetworkIfNeeded()
-                    }
-                }
-            }
-        }
-    }
-
     private fun restoreXmsfNetworkIfNeeded() {
         val targetUid = xmsfUid ?: return
         if (!isXmsfNetworkBlocked) return
@@ -500,6 +489,7 @@ class RecordingNotificationManager(
         try {
             if (privilegedOperations.setPackageNetworkingEnabled(targetUid, true)) {
                 isXmsfNetworkBlocked = false
+                Log.i(SUPER_ISLAND_LOG_TAG, "XMSF uid=$targetUid networking restored")
                 Timber.d("Restored XMSF network after Super Island bypass")
             } else {
                 Timber.e(

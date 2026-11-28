@@ -2,6 +2,7 @@ package com.island.recorder.framework.privileged.provider
 
 import android.content.pm.PackageManager
 import com.island.recorder.framework.privileged.DeviceCapability
+import com.island.recorder.framework.privileged.Authorizer
 import com.island.recorder.framework.privileged.RootMode
 import com.island.recorder.framework.privileged.ShizukuMode
 import kotlinx.coroutines.CancellationException
@@ -52,6 +53,27 @@ class DeviceCapabilityProviderImpl : DeviceCapabilityProvider {
     }
 
     override fun current(): DeviceCapability = capabilityFlow.value
+
+    override suspend fun refreshAuthorizerStatus(authorizer: Authorizer): Boolean =
+        withContext(Dispatchers.IO) {
+            when (authorizer) {
+                Authorizer.Root -> {
+                    val generation = rootRefreshGeneration.incrementAndGet()
+                    val detected = detectRootMode()
+                    if (rootRefreshGeneration.get() == generation) {
+                        _rootModeFlow.value = detected
+                        updateCapability()
+                    }
+                    detected != RootMode.None
+                }
+                Authorizer.Shizuku -> {
+                    val detected = detectShizukuMode()
+                    _shizukuModeFlow.value = detected
+                    updateCapability()
+                    detected == ShizukuMode.Authorized
+                }
+            }
+        }
 
     override fun refreshPrivilegeStatus() {
         updateShizukuMode()
