@@ -40,8 +40,8 @@ compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling
 compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest", version.ref = "compose" }
 compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4", version.ref = "compose" }
 
-hiddenapibypass = { group = "org.lsposed.hiddenapibypass", name = "hiddenapibypass", version = "6.1" }
-androidx-annotation = { group = "androidx.annotation", name = "annotation", version = "1.10.0" }
+hiddenapibypass = { group = "org.lsposed.hiddenapibypass", name = "hiddenapibypass", version = "6.2" }
+androidx-annotation = { group = "androidx.annotation", name = "annotation", version = "1.11.0" }
 commons-cli = { group = "commons-cli", name = "commons-cli", version = "1.11.0" }
 
 koin-bom = { module = "io.insert-koin:koin-bom", version.ref = "koin-bom" }
