@@ -137,6 +137,9 @@
     <string name="notification_recording_title">正在录制 · %s</string>
     <string name="notification_recording_countdown">即将开始录制</string>
     <string name="notification_recording_countdown_island">即将录屏</string>
+    <string name="notification_recording_countdown_status">即将录屏</string>
+    <string name="notification_recording_status">屏幕录制</string>
+    <string name="notification_paused_status">已暂停</string>
     <string name="notification_recording_message">正在录制屏幕…</string>
     <string name="notification_paused_title">已暂停 · %s</string>
     <string name="notification_paused_message">点击继续</string>

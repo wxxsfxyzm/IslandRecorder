@@ -137,6 +137,9 @@
     <string name="notification_recording_title">Recording · %s</string>
     <string name="notification_recording_countdown">Recording about to start</string>
     <string name="notification_recording_countdown_island">Screen rec.</string>
+    <string name="notification_recording_countdown_status">Starting</string>
+    <string name="notification_recording_status">Screen recording</string>
+    <string name="notification_paused_status">Paused</string>
     <string name="notification_recording_message">Screen recording in progress…</string>
     <string name="notification_paused_title">Paused · %s</string>
     <string name="notification_paused_message">Tap to resume</string>
