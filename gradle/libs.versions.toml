@@ -9,7 +9,7 @@ rikka-shizuku = "13.1.5"
 koin-bom = "4.2.2"
 datastore = "1.3.0"
 timber = "5.0.1"
-miuix = "0.9.5-rc02"
+miuix = "0.9.5-rc03"
 lifecycle = "2.11.1"
 junit = "1.3.0"
 espressoCore = "3.7.0"
@@ -60,7 +60,7 @@ miuix-ui = { group = "top.yukonga.miuix.kmp", name = "miuix-ui-android", version
 miuix-material = { group = "top.yukonga.miuix.kmp", name = "miuix-material-android", version.ref = "miuix" }
 miuix-blur = { group = "top.yukonga.miuix.kmp", name = "miuix-blur-android", version.ref = "miuix" }
 miuix-preference = { group = "top.yukonga.miuix.kmp", name = "miuix-preference-android", version.ref = "miuix" }
-miuix-icons = { group = "top.yukonga.miuix.kmp", name = "miuix-icons-android", version.ref = "miuix" }
+miuix-icons-symbol = { group = "top.yukonga.miuix.kmp", name = "miuix-icons-symbol-android", version.ref = "miuix" }
 miuix-glass = { group = "top.yukonga.miuix.kmp", name = "miuix-glass-android", version.ref = "miuix" }
 
 junit = { group = "junit", name = "junit", version = "4.13.2" }

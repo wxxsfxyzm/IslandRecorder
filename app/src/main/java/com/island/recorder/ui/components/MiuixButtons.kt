@@ -9,7 +9,8 @@ import com.island.recorder.R
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 
 /**
@@ -24,7 +25,7 @@ import top.yukonga.miuix.kmp.theme.LocalContentColor
 @Composable
 fun MiuixBackButton(
     modifier: Modifier = Modifier,
-    icon: ImageVector = MiuixIcons.Regular.Back,
+    icon: ImageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
     iconTint: Color = LocalContentColor.current,
     contentDescription: String = stringResource(id = R.string.cd_back),
     onClick: () -> Unit,
