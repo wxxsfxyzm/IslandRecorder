@@ -7,25 +7,23 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Icon
 import android.os.Bundle
 import android.os.SystemClock
-import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.graphics.createBitmap
 import com.island.recorder.R
 import com.island.recorder.domain.recording.model.TileStyle
 import com.island.recorder.framework.privileged.provider.PrivilegedOperationProvider
 import com.island.recorder.framework.service.RecorderService
-import com.island.recorder.ui.activity.MainActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -69,7 +67,6 @@ class RecordingNotificationManager(
         private const val EXPANDED_ICON_KEY = "miui.focus.pic_recording_profile"
         private const val ACTION_PAUSE_RESUME_REQUEST_CODE = 1
         private const val ACTION_STOP_REQUEST_CODE = 2
-        private const val CONTENT_REQUEST_CODE = 3
     }
 
     init {
@@ -134,9 +131,10 @@ class RecordingNotificationManager(
                 "Selected authorizer is unavailable for Super Island notification"
             }
             val targetUid = checkNotNull(xmsfUid) { "XMSF package UID is unavailable" }
-            val wasEnabled = checkNotNull(privilegedOperations.isPackageNetworkingEnabled(targetUid)) {
-                "Unable to read XMSF firewall state"
-            }
+            val wasEnabled =
+                checkNotNull(privilegedOperations.isPackageNetworkingEnabled(targetUid)) {
+                    "Unable to read XMSF firewall state"
+                }
 
             try {
                 if (wasEnabled) {
@@ -149,13 +147,12 @@ class RecordingNotificationManager(
                 check(privilegedOperations.isPackageNetworkingEnabled(targetUid) == false) {
                     "XMSF networking is still enabled"
                 }
-                Log.i(
-                    SUPER_ISLAND_LOG_TAG,
+                Timber.tag(SUPER_ISLAND_LOG_TAG).i(
                     "XMSF uid=$targetUid blocked, preparationMs=" +
-                        (SystemClock.elapsedRealtime() - preparationStartedAt)
+                            (SystemClock.elapsedRealtime() - preparationStartedAt)
                 )
                 block()
-                Log.i(SUPER_ISLAND_LOG_TAG, "Notification submitted while XMSF is blocked")
+                Timber.tag(SUPER_ISLAND_LOG_TAG).i("Notification submitted while XMSF is blocked")
                 // HyperOS authenticates the foreground notification asynchronously.
                 delay(SUPER_ISLAND_BLOCKING_INTERVAL_MS.milliseconds)
             } finally {
@@ -192,7 +189,6 @@ class RecordingNotificationManager(
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setContentTitle(payload.title)
             .setSmallIcon(R.drawable.ic_record)
-            .setContentIntent(actions.content)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setWhen(payload.timerWhen)
@@ -218,16 +214,6 @@ class RecordingNotificationManager(
     }
 
     private fun createActions(payload: RecordingNotificationPayload): RecordingNotificationActions {
-        val contentIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-        }
-        val contentPendingIntent = PendingIntent.getActivity(
-            context,
-            CONTENT_REQUEST_CODE,
-            contentIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-
         val pauseResumeAction = if (payload.isPaused) {
             RecorderService.ACTION_RESUME_RECORDING
         } else {
@@ -250,7 +236,6 @@ class RecordingNotificationManager(
         )
 
         return RecordingNotificationActions(
-            content = contentPendingIntent,
             pauseResume = pauseResumePendingIntent,
             stop = stopPendingIntent,
             stopTitle = context.getString(
@@ -355,7 +340,10 @@ class RecordingNotificationManager(
 
         return Bundle().apply {
             putString("miui.focus.param", focusParam.toString())
-            putBundle("miui.focus.actions", buildSuperIslandActions(actions, payload.isCountingDown))
+            putBundle(
+                "miui.focus.actions",
+                buildSuperIslandActions(actions, payload.isCountingDown)
+            )
             putBundle("miui.focus.pics", buildSuperIslandPictures(payload))
         }
     }
@@ -450,8 +438,14 @@ class RecordingNotificationManager(
                 } else {
                     R.drawable.ic_focus_pause
                 }
-                putParcelable("miui.focus.pic_pause_resume", Icon.createWithResource(context, lightIcon))
-                putParcelable("miui.focus.pic_pause_resume_dark", Icon.createWithResource(context, darkIcon))
+                putParcelable(
+                    "miui.focus.pic_pause_resume",
+                    Icon.createWithResource(context, lightIcon)
+                )
+                putParcelable(
+                    "miui.focus.pic_pause_resume_dark",
+                    Icon.createWithResource(context, darkIcon)
+                )
             }
             putParcelable(
                 "miui.focus.pic_stop",
@@ -462,7 +456,7 @@ class RecordingNotificationManager(
     private fun createExpandedIslandIcon(iconRes: Int): Icon {
         val size = 224
         val inset = 36
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(size, size)
         checkNotNull(context.getDrawable(iconRes)).apply {
             setBounds(inset, inset, size - inset, size - inset)
             draw(Canvas(bitmap))
@@ -477,19 +471,19 @@ class RecordingNotificationManager(
         try {
             if (privilegedOperations.setPackageNetworkingEnabled(targetUid, true)) {
                 isXmsfNetworkBlocked = false
-                Log.i(SUPER_ISLAND_LOG_TAG, "XMSF uid=$targetUid networking restored")
+                Timber.tag(SUPER_ISLAND_LOG_TAG).i("XMSF uid=$targetUid networking restored")
                 Timber.d("Restored XMSF network after Super Island bypass")
             } else {
                 Timber.e(
                     "Failed to restore XMSF network after Super Island bypass; " +
-                        "keeping blocked state for retry"
+                            "keeping blocked state for retry"
                 )
             }
         } catch (e: Exception) {
             Timber.e(
                 e,
                 "Failed to restore XMSF network after Super Island bypass; " +
-                    "keeping blocked state for retry"
+                        "keeping blocked state for retry"
             )
         }
     }
@@ -521,7 +515,6 @@ class RecordingNotificationManager(
     }
 
     private data class RecordingNotificationActions(
-        val content: PendingIntent,
         val pauseResume: PendingIntent,
         val stop: PendingIntent,
         val stopTitle: String,
