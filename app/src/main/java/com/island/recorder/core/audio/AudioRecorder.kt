@@ -3,11 +3,14 @@ package com.island.recorder.core.audio
 import android.Manifest
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import androidx.annotation.RequiresPermission
+import com.island.recorder.BuildConfig
 import com.island.recorder.domain.recording.model.AudioSource
 import timber.log.Timber
 
@@ -18,6 +21,7 @@ import timber.log.Timber
 class AudioRecorder {
 
     private var micRecorder: AudioRecord? = null
+    private var micRecordingCallback: AudioManager.AudioRecordingCallback? = null
     private var internalRecorder: AudioRecord? = null
     private var bufferSize = 0
     private var isRecording = false
@@ -51,21 +55,37 @@ class AudioRecorder {
         try {
             // Initialize Microphone Recorder (for MICROPHONE or BOTH)
             if (audioSource == AudioSource.MICROPHONE || audioSource == AudioSource.BOTH) {
-                micRecorder = AudioRecord(
-                    MediaRecorder.AudioSource.MIC,
+                val microphoneSource = if (audioSource == AudioSource.BOTH) {
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                } else {
+                    MediaRecorder.AudioSource.MIC
+                }
+                val microphone = AudioRecord(
+                    microphoneSource,
                     SAMPLE_RATE,
                     CHANNEL_CONFIG,
                     AUDIO_FORMAT,
                     bufferSize
                 )
+                micRecorder = microphone
 
-                if (micRecorder?.state == AudioRecord.STATE_INITIALIZED) {
-                    micRecorder?.startRecording()
-                    micSuccess = true
-                    Timber.d("Initialized Microphone Recorder")
+                if (microphone.state == AudioRecord.STATE_INITIALIZED) {
+                    if (BuildConfig.DEBUG) observeMicrophoneSilencing(microphone)
+                    microphone.startRecording()
+                    micSuccess = microphone.recordingState == AudioRecord.RECORDSTATE_RECORDING
+                    if (BuildConfig.DEBUG) {
+                        Timber.tag("AudioRecorder").d(
+                            "Mic start: mode=%s, source=%d, recording=%b, clientSilenced=%s",
+                            audioSource,
+                            microphoneSource,
+                            micSuccess,
+                            microphone.activeRecordingConfiguration?.isClientSilenced
+                        )
+                    }
+                    if (!micSuccess) stopMicrophone()
                 } else {
-                    Timber.e("Microphone AudioRecord not initialized")
-                    micRecorder?.release()
+                    Timber.e("Microphone AudioRecord not initialized for source %d", microphoneSource)
+                    microphone.release()
                     micRecorder = null
                 }
             }
@@ -127,6 +147,21 @@ class AudioRecorder {
             stop()
             return false
         }
+    }
+
+    private fun observeMicrophoneSilencing(microphone: AudioRecord) {
+        val callback = object : AudioManager.AudioRecordingCallback() {
+            override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
+                val config = configs.firstOrNull() ?: return
+                Timber.tag("AudioRecorder").d(
+                    "Mic config changed: source=%d, clientSilenced=%b",
+                    config.clientAudioSource,
+                    config.isClientSilenced
+                )
+            }
+        }
+        microphone.registerAudioRecordingCallback(Runnable::run, callback)
+        micRecordingCallback = callback
     }
 
     /**
@@ -210,14 +245,7 @@ class AudioRecorder {
     fun stop() {
         isRecording = false
 
-        try {
-            micRecorder?.stop()
-            micRecorder?.release()
-            micRecorder = null
-            Timber.d("Microphone recorder stopped")
-        } catch (e: Exception) {
-            Timber.e(e, "Error stopping microphone recorder")
-        }
+        stopMicrophone()
 
         try {
             internalRecorder?.stop()
@@ -229,6 +257,27 @@ class AudioRecorder {
         }
 
         Timber.d("AudioRecorder stopped")
+    }
+
+    private fun stopMicrophone() {
+        try {
+            micRecorder?.let { microphone ->
+                try {
+                    micRecordingCallback?.let(microphone::unregisterAudioRecordingCallback)
+                    if (microphone.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                        microphone.stop()
+                    }
+                } finally {
+                    microphone.release()
+                }
+                Timber.d("Microphone recorder stopped")
+            }
+        } catch (e: Exception) {
+            Timber.e(e, "Error stopping microphone recorder")
+        } finally {
+            micRecorder = null
+            micRecordingCallback = null
+        }
     }
 }
 
